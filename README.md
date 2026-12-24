@@ -38,9 +38,9 @@ Alongside the name and category sit an optional **Symbol** — the left-hand sid
 
 | Button | Result |
 | --- | --- |
-| Insert at cursor | Inserts what is in the generator into the active note |
+| Insert at cursor | Inserts what the preview shows into the active note, with the symbol when there is one: `$E_p = …$` |
 | Add to Library | Creates a new equation note under the chosen name and category, then clears the generator for the next one |
-| Add & Insert | Both, in that order — saves, inserts, then clears the generator |
+| Add & Insert | Both, in that order, also with the symbol — saves, inserts, then clears the generator |
 | Update *(after clicking a tile)* | Saves the generator's current name, symbol, LaTeX, category and note back to that same note, in place |
 | Open note *(after clicking a tile)* | Opens that equation's note beside the panel, which stays open |
 | New | Clears the generator — LaTeX, name, symbol, note and any pending replace — for a fresh equation, keeping the category you were filing into |

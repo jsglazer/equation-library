@@ -40,6 +40,13 @@ export function wrapDelimiters(latex: string, mode: InsertMode): string {
 	return mode === "block" ? `$$${bare}$$` : `$${bare}$`;
 }
 
+/** `symbol = latex`; whichever of the two is there when the other is empty. */
+export function joinSymbol(symbol: string, latex: string): string {
+	const left = stripDelimiters(symbol);
+	if (left.length === 0) return latex;
+	return latex.length > 0 ? `${left} = ${latex}` : left;
+}
+
 /**
  * Decides inline vs block for one insert action.
  *

@@ -42,6 +42,11 @@ function wrapDelimiters(latex, mode) {
   const bare = stripDelimiters(latex);
   return mode === "block" ? `$$${bare}$$` : `$${bare}$`;
 }
+function joinSymbol(symbol, latex) {
+  const left = stripDelimiters(symbol);
+  if (left.length === 0) return latex;
+  return latex.length > 0 ? `${left} = ${latex}` : left;
+}
 function resolveInsertMode(format, shiftKey) {
   if (format === "always-block") return "block";
   return shiftKey ? "block" : "inline";
@@ -17698,11 +17703,8 @@ var LIBRARY_VIEW_TYPE = "equation-library";
 var ALL_CATEGORIES = "__all__";
 var ALL_USAGES = "__all__";
 function withSymbol(equation) {
-  return equation.symbol ? `${equation.symbol} = ${equation.latex}` : equation.latex;
-}
-function joinSymbol(symbol, latex) {
-  const trimmed = symbol.trim();
-  return trimmed.length > 0 && latex.length > 0 ? `${trimmed} = ${latex}` : trimmed.length > 0 ? trimmed : latex;
+  var _a2;
+  return joinSymbol((_a2 = equation.symbol) != null ? _a2 : "", equation.latex);
 }
 var LibraryRenderer = class {
   constructor(app, deps) {
@@ -18024,7 +18026,7 @@ var LibraryRenderer = class {
     });
     const buttons = panel.createDiv({ cls: "eqlib-buttons" });
     this.insertButtons = [];
-    const insertButton = new import_obsidian5.ButtonComponent(buttons).setButtonText("Insert at cursor").setTooltip(`Insert the equation into the note (${this.modifierLabel()}+Return).`).setCta().onClick((event) => this.onInsert(event));
+    const insertButton = new import_obsidian5.ButtonComponent(buttons).setButtonText("Insert at cursor").setTooltip(`Insert the equation into the note, with its symbol (${this.modifierLabel()}+Return).`).setCta().onClick((event) => this.onInsert(event));
     this.addButton = new import_obsidian5.ButtonComponent(buttons).setButtonText("Add to Library").onClick(() => void this.onAddToLibrary());
     const addButton = this.addButton;
     const addInsertButton = new import_obsidian5.ButtonComponent(buttons).setButtonText("Add & Insert").setTooltip(`Save it and insert it (Shift+${this.modifierLabel()}+Return).`).onClick((event) => void this.onAddAndInsert(event));
@@ -18116,7 +18118,7 @@ var LibraryRenderer = class {
         button.setTooltip("Open a markdown note to insert an equation.");
       } else if (index === 0) {
         button.setTooltip(
-          this.replace ? `Rewrite the equation where it sits in the note (${this.modifierLabel()}+Return).` : `Insert the equation into the note (${this.modifierLabel()}+Return).`
+          this.replace ? `Rewrite the equation where it sits in the note (${this.modifierLabel()}+Return).` : `Insert the equation into the note, with its symbol (${this.modifierLabel()}+Return).`
         );
       } else {
         button.setTooltip(`Save it and insert it (Shift+${this.modifierLabel()}+Return).`);
@@ -18330,12 +18332,18 @@ var LibraryRenderer = class {
    * Inserting inside a `$...$` or `$$...$$` span already open at the cursor
    * drops the delimiters — adding another pair would either break the existing
    * equation or start a nested one.
+   *
+   * `symbol` is put in front only at the cursor. An equation that is rewritten
+   * where it sits keeps the left-hand side the note gives it, or a sentence
+   * such as `$E$ is $mc^2$` would end up with the symbol twice.
+   *
+   * Returns what was written, without delimiters, or null if nothing was.
    */
-  insertIntoEditor(latex, event) {
+  insertIntoEditor(latex, event, symbol = "") {
     const target = this.deps.getEditor();
     if (!target) {
       new import_obsidian5.Notice("Open a markdown note first \u2014 there is nowhere to insert.");
-      return false;
+      return null;
     }
     const pending = this.replace;
     if (pending) {
@@ -18345,14 +18353,14 @@ var LibraryRenderer = class {
       if (range) {
         target.editor.replaceRange(wrapDelimiters(latex, pending.mode), range.from, range.to);
         target.editor.setCursor(range.from);
-        return true;
+        return latex;
       }
       new import_obsidian5.Notice("Could not find that equation in this note any more \u2014 inserting at the cursor instead.");
     }
     const textBeforeCursor = target.editor.getRange({ line: 0, ch: 0 }, target.editor.getCursor());
-    const insertText = isInsideMath(textBeforeCursor) ? stripDelimiters(latex) : wrapDelimiters(latex, this.insertMode(event));
-    target.editor.replaceSelection(insertText);
-    return true;
+    const whole = joinSymbol(symbol, stripDelimiters(latex));
+    target.editor.replaceSelection(isInsideMath(textBeforeCursor) ? whole : wrapDelimiters(whole, this.insertMode(event)));
+    return whole;
   }
   /**
    * Where the pending edit-in-place actually belongs in the live document.
@@ -18377,8 +18385,9 @@ var LibraryRenderer = class {
       new import_obsidian5.Notice("Nothing to insert \u2014 the generator is empty.");
       return;
     }
-    if (!this.insertIntoEditor(latex, event)) return;
-    this.deps.log({ action: "insert-at-cursor", latex });
+    const inserted = this.insertIntoEditor(latex, event, this.symbolInput.value);
+    if (inserted === null) return;
+    this.deps.log({ action: "insert-at-cursor", latex: inserted });
   }
   /**
    * Double-click inserts the equation; shift makes it a block; alt (option)
@@ -18386,7 +18395,7 @@ var LibraryRenderer = class {
    */
   onTileInsert(equation, event, symbol = event.altKey) {
     const latex = symbol ? withSymbol(equation) : equation.latex;
-    if (!this.insertIntoEditor(latex, event)) return;
+    if (this.insertIntoEditor(latex, event) === null) return;
     this.deps.log({
       action: "insert-at-cursor",
       latex,
@@ -18486,14 +18495,16 @@ var LibraryRenderer = class {
     });
   }
   async onAddAndInsert(event) {
+    var _a2;
     const result = await this.addCurrentEquation();
     if (!result) return;
     const added = result.equation;
-    if (!this.insertIntoEditor(added.latex, event)) return;
+    const inserted = this.insertIntoEditor(added.latex, event, (_a2 = added.symbol) != null ? _a2 : "");
+    if (inserted === null) return;
     if (result.created) this.clearGenerator();
     this.deps.log({
       action: "add-and-insert",
-      latex: added.latex,
+      latex: inserted,
       name: added.name,
       category: added.category
     });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	joinSymbol,
 	findMathSpanAt,
 	isInsideMath,
 	relocateMathSpan,
@@ -228,5 +229,17 @@ describe("findMathSpanAt", () => {
 	it("returns null outside every span", () => {
 		expect(findMathSpanAt(text, 3)).toBeNull();
 		expect(findMathSpanAt(text, 15)).toBeNull();
+	});
+});
+
+describe("joinSymbol", () => {
+	it("puts the symbol and an equals sign in front", () => {
+		expect(joinSymbol(" E_p ", "mgh")).toBe("E_p = mgh");
+		expect(joinSymbol("$E_p$", "mgh")).toBe("E_p = mgh");
+	});
+
+	it("leaves out the equals sign when one side is empty", () => {
+		expect(joinSymbol("  ", "mgh")).toBe("mgh");
+		expect(joinSymbol("E_p", "")).toBe("E_p");
 	});
 });

@@ -33,6 +33,7 @@ import { EquationLibrarySettings } from "../core/settings";
 import {
 	InsertMode,
 	isInsideMath,
+	joinSymbol,
 	relocateMathSpan,
 	resolveInsertMode,
 	stripDelimiters,
@@ -134,13 +135,7 @@ interface PendingReplace {
 
 /** `symbol = latex` when the equation has a symbol, otherwise just the LaTeX. */
 function withSymbol(equation: Equation): string {
-	return equation.symbol ? `${equation.symbol} = ${equation.latex}` : equation.latex;
-}
-
-/** The same rule as `withSymbol`, for the loose fields in the generator. */
-function joinSymbol(symbol: string, latex: string): string {
-	const trimmed = symbol.trim();
-	return trimmed.length > 0 && latex.length > 0 ? `${trimmed} = ${latex}` : trimmed.length > 0 ? trimmed : latex;
+	return joinSymbol(equation.symbol ?? "", equation.latex);
 }
 
 /** The generator's fields as saved, used to tell an edited equation from an untouched one. */
@@ -545,7 +540,7 @@ export class LibraryRenderer {
 
 		const insertButton = new ButtonComponent(buttons)
 			.setButtonText("Insert at cursor")
-			.setTooltip(`Insert the equation into the note (${this.modifierLabel()}+Return).`)
+			.setTooltip(`Insert the equation into the note, with its symbol (${this.modifierLabel()}+Return).`)
 			.setCta()
 			.onClick((event) => this.onInsert(event));
 		this.addButton = new ButtonComponent(buttons)
@@ -672,7 +667,7 @@ export class LibraryRenderer {
 				button.setTooltip(
 					this.replace
 						? `Rewrite the equation where it sits in the note (${this.modifierLabel()}+Return).`
-						: `Insert the equation into the note (${this.modifierLabel()}+Return).`,
+						: `Insert the equation into the note, with its symbol (${this.modifierLabel()}+Return).`,
 				);
 			} else {
 				button.setTooltip(`Save it and insert it (Shift+${this.modifierLabel()}+Return).`);
@@ -915,12 +910,18 @@ export class LibraryRenderer {
 	 * Inserting inside a `$...$` or `$$...$$` span already open at the cursor
 	 * drops the delimiters — adding another pair would either break the existing
 	 * equation or start a nested one.
+	 *
+	 * `symbol` is put in front only at the cursor. An equation that is rewritten
+	 * where it sits keeps the left-hand side the note gives it, or a sentence
+	 * such as `$E$ is $mc^2$` would end up with the symbol twice.
+	 *
+	 * Returns what was written, without delimiters, or null if nothing was.
 	 */
-	private insertIntoEditor(latex: string, event: MouseEvent | KeyboardEvent | undefined): boolean {
+	private insertIntoEditor(latex: string, event: MouseEvent | KeyboardEvent | undefined, symbol = ""): string | null {
 		const target = this.deps.getEditor();
 		if (!target) {
 			new Notice("Open a markdown note first — there is nowhere to insert.");
-			return false;
+			return null;
 		}
 
 		// An equation opened from the document is rewritten where it sits, in the
@@ -933,7 +934,7 @@ export class LibraryRenderer {
 			if (range) {
 				target.editor.replaceRange(wrapDelimiters(latex, pending.mode), range.from, range.to);
 				target.editor.setCursor(range.from);
-				return true;
+				return latex;
 			}
 			// Never overwrite a range that could not be re-confirmed: the text
 			// there now is not the equation this panel was opened on.
@@ -941,11 +942,9 @@ export class LibraryRenderer {
 		}
 
 		const textBeforeCursor = target.editor.getRange({ line: 0, ch: 0 }, target.editor.getCursor());
-		const insertText = isInsideMath(textBeforeCursor)
-			? stripDelimiters(latex)
-			: wrapDelimiters(latex, this.insertMode(event));
-		target.editor.replaceSelection(insertText);
-		return true;
+		const whole = joinSymbol(symbol, stripDelimiters(latex));
+		target.editor.replaceSelection(isInsideMath(textBeforeCursor) ? whole : wrapDelimiters(whole, this.insertMode(event)));
+		return whole;
 	}
 
 	/**
@@ -975,8 +974,9 @@ export class LibraryRenderer {
 			new Notice("Nothing to insert — the generator is empty.");
 			return;
 		}
-		if (!this.insertIntoEditor(latex, event)) return;
-		this.deps.log({ action: "insert-at-cursor", latex });
+		const inserted = this.insertIntoEditor(latex, event, this.symbolInput.value);
+		if (inserted === null) return;
+		this.deps.log({ action: "insert-at-cursor", latex: inserted });
 	}
 
 	/**
@@ -985,7 +985,7 @@ export class LibraryRenderer {
 	 */
 	private onTileInsert(equation: Equation, event: MouseEvent, symbol = event.altKey): void {
 		const latex = symbol ? withSymbol(equation) : equation.latex;
-		if (!this.insertIntoEditor(latex, event)) return;
+		if (this.insertIntoEditor(latex, event) === null) return;
 		this.deps.log({
 			action: "insert-at-cursor",
 			latex,
@@ -1100,11 +1100,12 @@ export class LibraryRenderer {
 		const result = await this.addCurrentEquation();
 		if (!result) return;
 		const added = result.equation;
-		if (!this.insertIntoEditor(added.latex, event)) return;
+		const inserted = this.insertIntoEditor(added.latex, event, added.symbol ?? "");
+		if (inserted === null) return;
 		if (result.created) this.clearGenerator();
 		this.deps.log({
 			action: "add-and-insert",
-			latex: added.latex,
+			latex: inserted,
 			name: added.name,
 			category: added.category,
 		});
